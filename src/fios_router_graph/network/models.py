@@ -62,7 +62,7 @@ class TrafficSample(models.Model):
     """Bytes received and sent on one interface since the previous sample."""
 
     ts = models.DateTimeField()
-    # "wan", "wifi", "ethernet", "coax", or one of the host's own interfaces.
+    # "wan", "wifi-2.4", "wifi-5", "ethernet", "coax", or one of the host's own interfaces.
     iface = models.CharField(max_length=32)
     rx = models.BigIntegerField()
     tx = models.BigIntegerField()
