@@ -141,6 +141,7 @@ def test_page_and_api(client, history):
     page = client.get("/")
     assert page.status_code == 200
     assert b"<h1>Fios Router Graph</h1>" in page.content
+    assert b'rel="icon"' in page.content
     assert "csrftoken" in page.cookies
 
     for url in ["/api/summary", "/api/traffic?iface=wan&range=week", "/api/devices", "/api/scans"]:
