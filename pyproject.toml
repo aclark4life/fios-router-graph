@@ -18,6 +18,7 @@ dependencies = [
     "django-mongodb-backend>=6.1,<6.2",
     "typer>=0.12",
     "requests>=2.31",
+    "psutil>=5.9",
 ]
 
 [project.optional-dependencies]
