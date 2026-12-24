@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fios-router-graph"
+version = "0.1.0.dev0"
+description = "Traffic graphs and a device list for a Verizon Fios router, without SNMP."
+readme = "README.md"
+requires-python = ">=3.12"
+license = {text = "MIT"}
+authors = [
+    {name = "Jeffrey 'Alex' Clark"},
+]
+
+dependencies = [
+    "django>=6.1,<6.2",
+    "django-mongodb-backend>=6.1,<6.2",
+    "typer>=0.12",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-django>=4.8.0",
+    "ruff>=0.8.0",
+]
+
+[project.scripts]
+fios-router-graph = "fios_router_graph.app:main_entry"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fios_router_graph"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+DJANGO_SETTINGS_MODULE = "fios_router_graph.settings"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["**/migrations/**", "**/mongo_migrations/**"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "C4", "UP"]
