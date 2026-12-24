@@ -12,6 +12,7 @@ Works on Linux and macOS; the gateway and ARP table are read differently on each
 from __future__ import annotations
 
 import ipaddress
+import json
 import logging
 import re
 import socket
@@ -188,3 +189,184 @@ def ssdp_search(target: str = "ssdp:all", wait: int = 3) -> list[str]:
             if m and m.group(1).decode() not in locations:
                 locations.append(m.group(1).decode())
     return locations
+
+
+# ---------------------------------------------------------------- devices: ARP
+
+
+def probe(network: ipaddress.IPv4Network, own_ip: str, settle: float = 10) -> None:
+    """Make the kernel ARP every address in the subnet.
+
+    A UDP datagram to the discard port is enough for the kernel to resolve
+    each address; no raw sockets or root needed. Then wait `settle` seconds
+    for the answers (and on Linux, for stale entries to be rechecked).
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        for host in network.hosts():
+            if str(host) != own_ip:
+                try:
+                    s.sendto(b"", (str(host), 9))
+                except OSError:
+                    pass
+    time.sleep(settle)
+
+
+def neighbors(iface: str) -> dict[str, str]:
+    """Return {ip: mac} for the neighbors that answered ARP on `iface`."""
+    if sys.platform == "darwin":
+        out = subprocess.run(["arp", "-an"], capture_output=True, text=True, check=True).stdout
+        return parse_arp(out, iface)
+    out = subprocess.run(
+        ["ip", "-4", "-j", "neigh", "show", "dev", iface],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return parse_ip_neigh(out)
+
+
+def parse_ip_neigh(out: str) -> dict[str, str]:
+    """Parse Linux `ip -j neigh`, keeping entries the kernel has confirmed reachable."""
+    found = {}
+    for n in json.loads(out or "[]"):
+        state = n.get("state", [])
+        if n.get("lladdr") and ("REACHABLE" in state or "PERMANENT" in state):
+            found[n["dst"]] = normalize_mac(n["lladdr"])
+    return found
+
+
+def parse_arp(out: str, iface: str) -> dict[str, str]:
+    """Parse macOS `arp -an`. It has no reachability state, so entries may be
+    up to its cache lifetime (20 minutes) old."""
+    found = {}
+    for m in re.finditer(r"\(([\d.]+)\) at ([0-9a-f:]+) on (\S+)", out, re.I):
+        ip, mac, on = m.groups()
+        if on == iface and mac != "ff:ff:ff:ff:ff:ff":
+            found[ip] = normalize_mac(mac)
+    return found
+
+
+# ---------------------------------------------------------------- devices: vendors
+
+
+def load_oui(path: str = DEFAULT_OUI_FILE) -> dict[str, str]:
+    """Return {"aa:bb:cc": vendor} from the IEEE OUI list, or {} if it's missing."""
+    vendors = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                m = re.match(r"^([0-9A-F]{2})-([0-9A-F]{2})-([0-9A-F]{2})\s+\(hex\)\s+(.+)", line)
+                if m:
+                    vendors[":".join(m.group(1, 2, 3)).lower()] = m.group(4).strip()
+    except OSError:
+        log.warning("no OUI list at %s, so no vendors (Debian: apt install ieee-data)", path)
+    return vendors
+
+
+def vendor_for(mac: str, vendors: dict[str, str]) -> str:
+    # The "locally administered" bit: a made-up (often randomized) address
+    # that belongs to no vendor.
+    if int(mac[:2], 16) & 2:
+        return "Private address"
+    return vendors.get(mac[:8], "")
+
+
+# ---------------------------------------------------------------- devices: names
+
+
+def upnp_names() -> dict[str, str]:
+    """Return {ip: "friendlyName (modelName)"} for devices that answer SSDP."""
+    names = {}
+    for location in ssdp_search():
+        ip = urllib.parse.urlparse(location).hostname
+        if ip in names:
+            continue
+        try:
+            root = ET.fromstring(requests.get(location, timeout=3).content)
+        except (requests.RequestException, ET.ParseError):
+            continue
+        name = root.findtext(".//{*}device/{*}friendlyName")
+        model = root.findtext(".//{*}device/{*}modelName")
+        # Wi-Fi Alliance (WPS) descriptions name the protocol, not the device.
+        if name and "WFADevice" not in (root.findtext(".//{*}device/{*}deviceType") or ""):
+            names[ip] = name if not model or model in name else f"{name} ({model})"
+    return names
+
+
+def dns_encode(name: str) -> bytes:
+    return b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\0"
+
+
+def dns_read_name(data: bytes, off: int) -> tuple[str, int]:
+    """Read a (possibly compressed) DNS name at `off`; return it and the offset after it."""
+    labels, jumped, end = [], False, off
+    for _ in range(64):
+        n = data[off]
+        if n == 0:
+            off += 1
+            break
+        if n & 0xC0 == 0xC0:  # a pointer to a name earlier in the packet
+            if not jumped:
+                end = off + 2
+            off = struct.unpack("!H", data[off : off + 2])[0] & 0x3FFF
+            jumped = True
+            continue
+        labels.append(data[off + 1 : off + 1 + n].decode(errors="replace"))
+        off += 1 + n
+    return ".".join(labels), (end if jumped else off)
+
+
+def ptr_answers(data: bytes) -> dict[str, str]:
+    """Return {query name: PTR target} from a DNS response packet."""
+    qd, an = struct.unpack("!4xHH", data[:8])
+    off = 12
+    for _ in range(qd):
+        _, off = dns_read_name(data, off)
+        off += 4
+    out = {}
+    for _ in range(an):
+        name, off = dns_read_name(data, off)
+        rtype, _, _, rdlen = struct.unpack("!HHIH", data[off : off + 10])
+        off += 10
+        if rtype == 12:  # PTR
+            out[name.lower()] = dns_read_name(data, off)[0]
+        off += rdlen
+    return out
+
+
+def mdns_names(ips) -> dict[str, str]:
+    """Ask the mDNS group for each address's .local name.
+
+    Sends one reverse (PTR) query per address from an ordinary socket, which
+    devices answer by unicast ("legacy unicast" queries), and collects
+    answers for 3 seconds.
+    """
+    want = {ipaddress.ip_address(ip).reverse_pointer: ip for ip in ips}
+    names = {}
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(0.3)
+        for i, rev in enumerate(want):
+            header = struct.pack("!HHHHHH", i, 0, 1, 0, 0, 0)
+            s.sendto(header + dns_encode(rev) + struct.pack("!HH", 12, 1), ("224.0.0.251", 5353))
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            try:
+                data, _ = s.recvfrom(4096)
+                answers = ptr_answers(data)
+            except TimeoutError:
+                continue
+            except (IndexError, struct.error):
+                continue  # a malformed packet
+            for rev, target in answers.items():
+                if rev in want:
+                    names[want[rev]] = target.removesuffix(".")
+    return names
+
+
+def dns_name(ip: str) -> str | None:
+    """Reverse DNS, ignoring systemd-resolved's made-up "_gateway"."""
+    try:
+        name = socket.gethostbyaddr(ip)[0]
+    except OSError:
+        return None
+    return None if name in ("_gateway", ip) else name

@@ -13,3 +13,11 @@ local:
 # Run the tests against a throwaway MongoDB
 test:
     npx --yes mongodb-runner exec -t replset -- .venv/bin/pytest
+
+# Read the router and scan the network once (set FRG_ROUTER_PASSWORD for the router's admin API)
+collect-once:
+    .venv/bin/fios-router-graph django collect --once
+
+# Read the router and scan the network until stopped
+collect:
+    .venv/bin/fios-router-graph django collect
