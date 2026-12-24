@@ -68,7 +68,7 @@ class RouterDevice:
     # Wi-Fi only, and only while connected:
     rssi: int | None = None  # signal, dBm
     rate_mbps: float | None = None
-    airtime: float | None = None  # share of the radio's airtime, 0-1
+    airtime: float | None = None  # share of the radio's airtime, in percent
 
 
 def parse_counters(network: list[dict]) -> dict[str, tuple[int, int]]:

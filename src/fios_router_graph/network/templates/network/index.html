@@ -1,12 +1,372 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>fios-router-graph</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network · {{ host }}</title>
+<style>{% verbatim %}
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff;
+  --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2;
+  --border: rgba(11,11,11,0.10);
+  --rx: #257de0; --tx: #f47230;
+  --good: #0aac23; --off: #c2c2c2;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919;
+    --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747;
+    --border: rgba(255,255,255,0.10);
+    --rx: #338ced; --tx: #e76624;
+    --off: #474747;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 20px 60px; }
+header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 16px; margin: 0; }
+a { color: inherit; }
+.muted { color: var(--ink-2); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin-top: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.tile .k { color: var(--ink-2); font-size: 12px; }
+.tile .v { font-size: 24px; font-weight: 600; margin-top: 2px; }
+.tile .s { color: var(--ink-2); font-size: 12px; }
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.spacer { flex: 1; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: none; color: var(--ink-2); padding: 5px 11px; font: inherit; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--grid); color: var(--ink); font-weight: 600; }
+select, input { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }
+.legend { display: flex; gap: 14px; color: var(--ink-2); font-size: 12px; }
+.legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+.chart { position: relative; margin-top: 10px; }
+.chart svg { display: block; width: 100%; height: 260px; overflow: visible; }
+.chart.small svg { height: 120px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12); white-space: nowrap; display: none; }
+.tip b { font-weight: 600; }
+.tip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+svg text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; margin-top: 10px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { color: var(--ink-2); font-weight: 500; font-size: 12px; cursor: pointer; user-select: none; }
+td.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.status { white-space: nowrap; }
+.name { font-weight: 500; }
+.edit { border: 0; background: none; color: var(--ink-2); cursor: pointer; padding: 0 4px; font: inherit; }
+.edit:hover { color: var(--ink); }
+.hidden { display: none; }
+#devices tr[data-mac] { cursor: pointer; }
+#devices tr[data-mac]:hover td, #devices tr.sel td { background: var(--page); }
+#devices tr.detail > td { background: var(--page); padding: 6px 12px 14px; }
+.minis { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 20px; }
+.minis h3 { font-size: 12px; font-weight: 500; color: var(--ink-2); margin: 8px 0 0; }
+details summary { cursor: pointer; color: var(--ink-2); font-size: 12px; margin-top: 8px; }
+{% endverbatim %}</style>
 </head>
 <body>
-  <h1>fios-router-graph</h1>
-  <p>Version {{ version }}. Nothing to show yet: models and the collector come next.</p>
+<main>
+  <header>
+    <h1>Network</h1>
+    <span class="muted" id="sub"></span>
+  </header>
+
+  <div class="tiles" id="tiles"></div>
+
+  <section class="card">
+    <div class="row">
+      <h2 id="chart-title">Internet traffic</h2>
+      <select id="iface" aria-label="Interface"></select>
+      <span class="spacer"></span>
+      <div class="seg" id="ranges" role="group" aria-label="Time range">
+        <button data-r="day" aria-pressed="true">Day</button>
+        <button data-r="week">Week</button>
+        <button data-r="month">Month</button>
+        <button data-r="year">Year</button>
+      </div>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <div class="legend"><span><i style="background:var(--rx)"></i>Download</span><span><i style="background:var(--tx)"></i>Upload</span></div>
+      <span class="spacer"></span><span class="muted" id="chart-note" style="font-size:12px"></span>
+    </div>
+    <div class="chart" id="traffic"><svg></svg><div class="tip"></div></div>
+    <details><summary>Show as table</summary><table id="traffic-table"></table></details>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <h2>Devices</h2>
+      <span class="muted" id="dev-note"></span>
+      <span class="spacer"></span>
+      <label class="muted"><input type="checkbox" id="show-offline"> Show offline</label>
+    </div>
+    <div class="chart small" id="online"><svg></svg><div class="tip"></div></div>
+    <p class="muted" style="font-size:12px;margin:10px 0 0">Click a device for its history.</p>
+    <table id="devices"></table>
+  </section>
+</main>
+
+{{ host|json_script:"host" }}
+<script>{% verbatim %}
+const $ = s => document.querySelector(s);
+const HOST = JSON.parse($("#host").textContent);
+// Django checks a token on every POST; it sets the csrftoken cookie on the page.
+const csrf = () => (document.cookie.match(/(?:^|; )csrftoken=([^;]+)/) || [])[1];
+let selected = location.hash.slice(1) || null, range = "day", iface = "wan", sortKey = "ip", sortDir = 1, devData = null;
+
+function bits(b) {
+  if (b == null) return "–";
+  const u = ["bit/s", "kbit/s", "Mbit/s", "Gbit/s"]; let i = 0;
+  while (b >= 1000 && i < u.length - 1) { b /= 1000; i++; }
+  return (b >= 100 || i === 0 ? b.toFixed(0) : b.toFixed(1)) + " " + u[i];
+}
+function bytes(b) {
+  if (b == null) return "–";
+  const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
+  while (b >= 1000 && i < u.length - 1) { b /= 1000; i++; }
+  return (b >= 100 || i === 0 ? b.toFixed(0) : b.toFixed(1)) + " " + u[i];
+}
+function ago(ts) {
+  if (!ts) return "–";
+  const s = Date.now() / 1000 - ts;
+  if (s < 90) return "just now";
+  if (s < 3600) return Math.round(s / 60) + " min ago";
+  if (s < 86400 * 2) return Math.round(s / 3600) + " h ago";
+  return Math.round(s / 86400) + " days ago";
+}
+function when(ts, bucket) {
+  const d = new Date(ts * 1000);
+  if (bucket >= 86400) return d.toLocaleDateString([], {month: "short", day: "numeric", year: "numeric"});
+  return d.toLocaleString([], {weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
+}
+const IFACES = {"wan": "Internet", "wifi-2.4": "Wi-Fi 2.4 GHz", "wifi-5": "Wi-Fi 5 GHz", "ethernet": "Router Ethernet ports", "coax": "Coax (MoCA)"};
+const ifaceName = i => IFACES[i] || `${i} (${HOST})`;
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const get = p => fetch(p).then(r => r.json());
+
+function niceMax(v) {
+  if (!v) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v))), n = v / p;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
+}
+
+// series: [{key, color, label}]; points: [[ts, v1, v2, ...]]
+function lineChart(el, data, series, fmt, opts = {}) {
+  const svg = el.querySelector("svg"), tip = el.querySelector(".tip");
+  const W = el.clientWidth, H = svg.clientHeight, L = 64, R = series.length > 1 ? 74 : 16, T = 8, B = 22;
+  const {start, end, bucket} = data, pts = data.points;
+  const minV = opts.min ?? 0;
+  const maxV = opts.max ?? niceMax(Math.max(0, ...pts.flatMap(p => series.map((_, i) => p[i + 1] ?? 0))));
+  const x = t => L + (t - start) / (end - start) * (W - L - R);
+  const y = v => T + (1 - (v - minV) / (maxV - minV)) * (H - T - B);
+  let h = "";
+  for (let i = 0; i <= 4; i++) {
+    const v = minV + (maxV - minV) * i / 4, yy = y(v);
+    h += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="var(${i ? "--grid" : "--axis"})"/>`;
+    h += `<text x="${L - 8}" y="${yy + 4}" text-anchor="end">${opts.int ? Math.round(v) : fmt(v)}</text>`;
+  }
+  const ticks = W < 500 ? 3 : 6;
+  for (let i = 0; i <= ticks; i++) {
+    const t = start + (end - start) * i / ticks, d = new Date(t * 1000);
+    const lab = (end - start) <= 1.1 * 86400 ? d.toLocaleTimeString([], {hour: "numeric"})
+      : (end - start) <= 8 * 86400 ? d.toLocaleDateString([], {weekday: "short"})
+      : d.toLocaleDateString([], {month: "short", day: "numeric"});
+    h += `<text x="${x(t)}" y="${H - 4}" text-anchor="middle">${lab}</text>`;
+  }
+  // Break the line where buckets are missing so gaps in collection show as gaps.
+  series.forEach((s, i) => {
+    let d = "", prev = null, last = null;
+    for (const p of pts) {
+      if (p[i + 1] == null) { prev = null; continue; }
+      const gap = prev == null || p[0] - prev > bucket * 1.5;
+      d += (gap ? "M" : "L") + x(p[0] + bucket / 2).toFixed(1) + "," + y(p[i + 1]).toFixed(1);
+      prev = p[0]; last = p;
+    }
+    h += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (last && series.length > 1) {
+      const ly = y(last[i + 1]) + 4;
+      s._ly = ly; s._lx = x(last[0] + bucket / 2) + 8;
+    }
+  });
+  // Direct labels at line ends, nudged apart if they collide.
+  if (series.length > 1 && series.every(s => s._ly != null)) {
+    const [a, b] = series;
+    if (Math.abs(a._ly - b._ly) < 13) { const m = (a._ly + b._ly) / 2; const up = a._ly <= b._ly ? a : b; const dn = up === a ? b : a; up._ly = m - 7; dn._ly = m + 7; }
+    series.forEach(s => h += `<text x="${s._lx}" y="${s._ly}" style="fill:var(--ink)">${s.label}</text>`);
+  }
+  h += `<line class="xh" y1="${T}" y2="${H - B}" stroke="var(--axis)" visibility="hidden"/>`;
+  series.forEach((s, i) => h += `<circle class="m${i}" r="4" fill="${s.color}" stroke="var(--surface)" stroke-width="2" visibility="hidden"/>`);
+  h += `<rect x="${L}" y="0" width="${Math.max(0, W - L - R)}" height="${H}" fill="transparent"/>`;
+  if (!pts.length) h += `<text x="${(L + W - R) / 2}" y="${H / 2}" text-anchor="middle">No data yet — samples arrive every 10–30 seconds</text>`;
+  svg.innerHTML = h;
+  const xh = svg.querySelector(".xh");
+  svg.onpointermove = e => {
+    if (!pts.length) return;
+    const r = svg.getBoundingClientRect(), mx = e.clientX - r.left;
+    let best = pts[0];
+    for (const p of pts) if (Math.abs(x(p[0] + bucket / 2) - mx) < Math.abs(x(best[0] + bucket / 2) - mx)) best = p;
+    const px = x(best[0] + bucket / 2);
+    xh.setAttribute("x1", px); xh.setAttribute("x2", px); xh.setAttribute("visibility", "visible");
+    series.forEach((s, i) => { const c = svg.querySelector(".m" + i); if (best[i + 1] == null) return c.setAttribute("visibility", "hidden"); c.setAttribute("cx", px); c.setAttribute("cy", y(best[i + 1])); c.setAttribute("visibility", "visible"); });
+    tip.innerHTML = `<div class="muted">${when(best[0], bucket)}</div>` + series.map((s, i) => `<div><i style="background:${s.color}"></i>${s.label} <b>${best[i + 1] == null ? "–" : fmt(best[i + 1])}</b></div>`).join("");
+    tip.style.display = "block";
+    const tw = tip.offsetWidth;
+    tip.style.left = Math.min(Math.max(0, px + 12), W - tw) + "px"; tip.style.top = "10px";
+  };
+  svg.onpointerleave = () => { tip.style.display = "none"; xh.setAttribute("visibility", "hidden"); svg.querySelectorAll("circle").forEach(c => c.setAttribute("visibility", "hidden")); };
+}
+
+async function loadSummary() {
+  const s = await get("api/summary");
+  $("#sub").textContent = s.host + " · " + ({router: "counters from the router's admin API", upnp: "WAN counters from the router over UPnP"}[s.source] || "router counters unavailable");
+  const sel = $("#iface");
+  if (sel.options.length !== s.ifaces.length) {
+    sel.innerHTML = s.ifaces.map(i => `<option value="${i}">${esc(ifaceName(i))}</option>`).join("");
+    if (!s.ifaces.includes(iface) && s.ifaces.length) iface = s.ifaces[0];
+    sel.value = iface;
+  }
+  const w = s.live.wan || {}, t = s.today.wan || {};
+  const lan = s.ifaces.filter(i => !IFACES[i])[0], lw = s.live[lan] || {};
+  $("#tiles").innerHTML = [
+    ["Download now", bits(w.rx_bps), "Internet, last 90 s"],
+    ["Upload now", bits(w.tx_bps), "Internet, last 90 s"],
+    ["Downloaded today", bytes(t.rx), "since midnight"],
+    ["Uploaded today", bytes(t.tx), "since midnight"],
+    ["Devices online", s.online ?? "–", "at the last scan"],
+    [HOST + " now", bits(lw.rx_bps), lan ? `in · ${bits(lw.tx_bps)} out` : ""],
+  ].map(([k, v, sub]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${esc(sub)}</div></div>`).join("");
+}
+
+async function loadTraffic() {
+  const d = await get(`api/traffic?iface=${encodeURIComponent(iface)}&range=${range}`);
+  $("#chart-title").textContent = iface === "wan" ? "Internet traffic" : "Traffic on";
+  const mins = d.bucket / 60;
+  $("#chart-note").textContent = (iface !== "wan" && IFACES[iface] ? "download = router to devices · " : "") + `average per ${mins >= 1440 ? "day" : mins >= 60 ? mins / 60 + " hours" : mins + " minutes"}`;
+  const cs = getComputedStyle(document.documentElement);
+  lineChart($("#traffic"), d, [
+    {color: cs.getPropertyValue("--rx").trim(), label: "Download"},
+    {color: cs.getPropertyValue("--tx").trim(), label: "Upload"},
+  ], bits);
+  $("#traffic-table").innerHTML = "<tr><th>Time</th><th>Download</th><th>Upload</th></tr>" +
+    d.points.slice().reverse().map(p => `<tr><td>${when(p[0], d.bucket)}</td><td>${bits(p[1])}</td><td>${bits(p[2])}</td></tr>`).join("");
+}
+
+function devName(d) { return d.label || d.router || d.mdns || d.upnp || d.dns || ""; }
+function signal(dbm) { return dbm == null ? "" : `${dbm >= -60 ? "Strong" : dbm >= -70 ? "OK" : "Weak"} signal (${dbm} dBm)`; }
+
+function renderDevices() {
+  if (!devData) return;
+  const showOff = $("#show-offline").checked;
+  const ipNum = ip => (ip || "0.0.0.0").split(".").reduce((a, b) => a * 256 + +b, 0);
+  const key = {ip: d => ipNum(d.ip), name: d => devName(d).toLowerCase() || "~", vendor: d => (d.vendor || "~").toLowerCase(), seen: d => -(d.last_seen || 0), first: d => d.first_seen, status: d => d.online ? 0 : 1, conn: d => d.conn || "~"}[sortKey];
+  const rows = devData.devices.filter(d => showOff || d.online || d.mac === selected).sort((a, b) => (key(a) > key(b) ? 1 : key(a) < key(b) ? -1 : 0) * sortDir);
+  const on = devData.devices.filter(d => d.online).length;
+  $("#dev-note").textContent = devData.last_scan ? `${on} online · ${devData.devices.length} seen · scanned ${ago(devData.last_scan)}` : "first scan in progress…";
+  const th = (k, t) => `<th data-k="${k}">${t}${sortKey === k ? (sortDir > 0 ? " ↑" : " ↓") : ""}</th>`;
+  $("#devices").innerHTML = "<tr>" + th("status", "Status") + th("name", "Name") + th("conn", "Connection") + th("ip", "IP") + "<th>MAC</th>" + th("vendor", "Vendor") + th("first", "First seen") + th("seen", "Last seen") + "</tr>" +
+    rows.map(d => {
+      const other = [d.router, d.mdns, d.upnp, d.dns].filter((n, i, a) => n && n !== devName(d) && a.indexOf(n) === i);
+      const detail = [signal(d.rssi), d.rate].filter(Boolean).join(" · ");
+      const row = `<tr data-mac="${d.mac}"${d.mac === selected ? ' class="sel"' : ""}>
+      <td class="status"><span class="dot" style="background:var(${d.online ? "--good" : "--off"})"></span>${d.online ? "Online" : "Offline"}</td>
+      <td><span class="name">${esc(devName(d)) || '<span class="muted">Unknown</span>'}</span><button class="edit" data-mac="${d.mac}" title="Rename">✎</button>${other.length ? `<div class="muted" style="font-size:12px">${other.map(esc).join(" · ")}</div>` : ""}</td>
+      <td>${esc(d.conn) || '<span class="muted">–</span>'}${detail && d.online ? `<div class="muted" style="font-size:12px">${esc(detail)}</div>` : ""}</td>
+      <td class="mono">${esc(d.ip)}</td><td class="mono">${esc(d.mac)}</td>
+      <td>${esc(d.vendor) || '<span class="muted">–</span>'}</td>
+      <td>${new Date(d.first_seen * 1000).toLocaleDateString()}</td>
+      <td>${d.online ? "now" : d.last_seen ? ago(d.last_seen) : '<span class="muted">not since collection started</span>'}</td></tr>`;
+      return d.mac === selected ? row + `<tr class="detail"><td colspan="8"><div class="minis" id="minis"></div></td></tr>` : row;
+    }).join("");
+  if (selected) loadDetail(selected);
+}
+
+function mini(title, id) {
+  return `<div><h3>${title}</h3><div class="chart small" id="${id}"><svg></svg><div class="tip"></div></div></div>`;
+}
+
+let detail = null;  // last {mac, range, data}, redrawn at once when the table re-renders
+
+async function loadDetail(mac) {
+  if (detail && detail.mac === mac && detail.range === range) drawDetail(mac, detail.data);
+  const d = await get(`api/device?mac=${mac}&range=${range}`);
+  detail = {mac, range, data: d};
+  drawDetail(mac, d);
+}
+
+function drawDetail(mac, d) {
+  const box = $("#minis");
+  if (!box || mac !== selected) return;
+  const wifi = d.points.some(p => p[2] != null || p[3] != null);
+  box.innerHTML = mini("Online (% of scans)", "m-on") + (wifi ? mini("Wi-Fi airtime share", "m-air") + mini("Signal (dBm)", "m-rssi") + mini("Link rate", "m-rate") : "");
+  // Draw once the table has laid out the new row, so the charts get their full width.
+  requestAnimationFrame(() => drawMinis(d, wifi));
+}
+
+function drawMinis(d, wifi) {
+  const box = $("#minis");
+  if (!box) return;
+  const color = getComputedStyle(document.documentElement).getPropertyValue("--rx").trim();
+  const one = (id, i, label, fmt, opts) => lineChart($("#" + id), {...d, points: d.points.map(p => [p[0], p[i]])}, [{color, label}], fmt, opts);
+  one("m-on", 1, "Online", v => Math.round(v) + "%", {min: 0, max: 100});
+  if (!wifi) {
+    box.insertAdjacentHTML("beforeend", '<p class="muted" style="font-size:12px;align-self:center">The router reports only presence for wired and Coax devices, and no device\'s traffic in bytes.</p>');
+    return;
+  }
+  one("m-air", 2, "Airtime", v => (v < 10 ? v.toFixed(1) : Math.round(v)) + "%");
+  one("m-rssi", 3, "Signal", v => Math.round(v) + " dBm", {min: -90, max: -20});
+  one("m-rate", 4, "Link rate", v => Math.round(v) + " Mbps");
+}
+
+async function loadDevices() {
+  devData = await get("api/devices");
+  renderDevices();
+  const sc = await get(`api/scans?range=${range}`);
+  lineChart($("#online"), sc, [{color: getComputedStyle(document.documentElement).getPropertyValue("--rx").trim(), label: "Online"}], v => Math.round(v) + "", {int: true});
+}
+
+$("#devices").addEventListener("click", async e => {
+  const k = e.target.closest("th")?.dataset.k;
+  if (k) { sortDir = sortKey === k ? -sortDir : 1; sortKey = k; return renderDevices(); }
+  const mac = e.target.closest(".edit")?.dataset.mac;
+  if (!mac) {
+    const row = e.target.closest("tr[data-mac]");
+    if (row) {
+      selected = selected === row.dataset.mac ? null : row.dataset.mac;
+      history.replaceState(null, "", selected ? "#" + selected : location.pathname);
+      renderDevices();
+    }
+    return;
+  }
+  const d = devData.devices.find(d => d.mac === mac);
+  const label = prompt(`Name for ${mac} (${d.ip}); empty to clear`, d.label || devName(d));
+  if (label === null) return;
+  await fetch(`api/devices/${mac}`, {method: "POST", headers: {"Content-Type": "application/json", "X-CSRFToken": csrf()}, body: JSON.stringify({label})});
+  loadDevices();
+});
+$("#show-offline").onchange = renderDevices;
+$("#iface").onchange = e => { iface = e.target.value; loadTraffic(); };
+$("#ranges").onclick = e => {
+  const r = e.target.dataset.r; if (!r) return;
+  range = r;
+  document.querySelectorAll("#ranges button").forEach(b => b.setAttribute("aria-pressed", b.dataset.r === r));
+  loadTraffic(); loadDevices();
+};
+window.addEventListener("resize", () => { loadTraffic(); loadDevices(); });
+
+async function tick() { await loadSummary(); loadTraffic(); }
+tick(); loadDevices();
+setInterval(tick, 15000);
+setInterval(loadDevices, 60000);
+{% endverbatim %}</script>
 </body>
 </html>

@@ -82,7 +82,7 @@ class TrafficRecorder:
                 return None
         elif drx < 0 or dtx < 0:
             return None
-        return TrafficSample(ts=ts or timezone.now(), iface=iface, rx=drx, tx=dtx)
+        return TrafficSample(ts=ts or timezone.now(), iface=iface, rx=drx, tx=dtx, seconds=seconds)
 
 
 class Sampler:

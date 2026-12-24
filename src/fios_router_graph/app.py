@@ -2,8 +2,11 @@
 
 With no subcommand it:
 
-  1. Makes sure MongoDB is reachable, starting a throwaway local one with
-     `mongodb-runner` if nothing is running.
+  1. Makes sure MongoDB is reachable. With no MONGODB_URI and nothing on
+     localhost:27017, it uses a local MongoDB that `mongodb-runner` keeps
+     running under the id fios-router-graph-dev, starting it if needed, so
+     every command (the server, `collect`) shares one database. Stop it with
+     `npx mongodb-runner stop --id fios-router-graph-dev`.
   2. Applies database migrations.
   3. Starts Django's development server and opens it in a browser.
 
@@ -14,8 +17,10 @@ tracebacks instead of short error messages.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
+import subprocess
 import sys
 import threading
 import webbrowser
@@ -71,7 +76,7 @@ def _safe_run(func, *args, debug: bool, **kwargs) -> None:
 
 
 def _run_django_command(args: list[str], *, debug: bool) -> None:
-    _ensure_mongodb(["django", *args], debug=debug)
+    _ensure_mongodb(debug=debug)
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "fios_router_graph.settings")
     from django.core.management import execute_from_command_line
 
@@ -79,7 +84,7 @@ def _run_django_command(args: list[str], *, debug: bool) -> None:
 
 
 def _serve(*, debug: bool) -> None:
-    _ensure_mongodb([], debug=debug)
+    _ensure_mongodb(debug=debug)
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "fios_router_graph.settings")
     import django
 
@@ -112,13 +117,8 @@ def _mongo_reachable(uri: str, timeout: float = 1.0) -> bool:
         client.close()
 
 
-def _ensure_mongodb(reexec_args: list[str], *, debug: bool) -> None:
-    """Make sure MONGODB_URI points at a reachable MongoDB.
-
-    With none configured or running locally, re-run this same command under
-    `npx mongodb-runner exec`, which starts a temporary MongoDB, sets
-    MONGODB_URI for the child process and stops MongoDB when it exits.
-    """
+def _ensure_mongodb(*, debug: bool) -> None:
+    """Point MONGODB_URI at a reachable MongoDB, starting one if needed."""
     uri = os.environ.get("MONGODB_URI")
     if uri:
         if _mongo_reachable(uri):
@@ -135,24 +135,36 @@ def _ensure_mongodb(reexec_args: list[str], *, debug: bool) -> None:
             "no MongoDB is running locally, and npx (Node.js) isn't installed to start one.\n"
             "  Start MongoDB yourself and set MONGODB_URI, or install Node.js."
         )
+    uri = _runner_uri(npx)
+    if not uri or not _mongo_reachable(uri):
+        print(f"{NAME}: starting a local MongoDB with mongodb-runner (id {RUNNER_ID})...")
+        _runner(npx, "start", "--id", RUNNER_ID, debug=debug)
+        uri = _runner_uri(npx)
+    if not uri or not _mongo_reachable(uri):
+        raise FriendlyError("mongodb-runner didn't start MongoDB. Re-run with --debug for details.")
+    os.environ["MONGODB_URI"] = uri
 
-    print(f"{NAME}: no MongoDB found, starting a local one with mongodb-runner...")
-    extra = ["--debug"] if debug else []
-    cmd = [
-        npx,
-        "--yes",
-        "mongodb-runner",
-        "exec",
-        "--id",
-        RUNNER_ID,
-        "--",
-        sys.executable,
-        "-m",
-        "fios_router_graph.app",
-        *extra,
-        *reexec_args,
-    ]
-    os.execvp(cmd[0], cmd)
+
+def _runner(npx: str, *args: str, debug: bool = False) -> str:
+    result = subprocess.run(
+        [npx, "--yes", "mongodb-runner", *args],
+        capture_output=not debug,
+        text=True,
+        check=False,
+    )
+    return result.stdout or ""
+
+
+def _runner_uri(npx: str) -> str | None:
+    """The connection string of our mongodb-runner instance, if it's running."""
+    try:
+        instances = json.loads(_runner(npx, "ls", "--json") or "[]")
+    except ValueError:
+        return None
+    for instance in instances:
+        if instance.get("id") == RUNNER_ID:
+            return instance.get("connectionString")
+    return None
 
 
 def _fail(message: str) -> None:

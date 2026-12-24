@@ -67,6 +67,9 @@ class TrafficSample(models.Model):
     iface = models.CharField(max_length=32)
     rx = models.BigIntegerField()
     tx = models.BigIntegerField()
+    # How long the sample covers. Rates are bytes over seconds actually
+    # sampled, so a gap in collection doesn't read as an idle link.
+    seconds = models.FloatField(default=0)
 
     class Meta:
         managed = False
@@ -79,7 +82,7 @@ class DeviceSample(models.Model):
     ts = models.DateTimeField()
     mac = models.CharField(max_length=17)
     online = models.BooleanField()
-    # Wi-Fi only: share of airtime (0-1), signal (dBm), link rate (Mbit/s).
+    # Wi-Fi only: share of the radio's airtime (%), signal (dBm), link rate (Mbit/s).
     airtime = models.FloatField(null=True)
     rssi = models.IntegerField(null=True)
     rate = models.FloatField(null=True)

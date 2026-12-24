@@ -21,3 +21,7 @@ collect-once:
 # Read the router and scan the network until stopped
 collect:
     .venv/bin/fios-router-graph django collect
+
+# Stop the local MongoDB that the commands share
+mongo-stop:
+    npx --yes mongodb-runner stop --id fios-router-graph-dev

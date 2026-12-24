@@ -6,7 +6,7 @@ password) and keeps the history in MongoDB.
 
 Not affiliated with or endorsed by Verizon.
 
-**Status:** early development: it collects data, but the page is still a placeholder.
+**Status:** early development.
 
 ## Run
 
@@ -15,10 +15,14 @@ just install
 just local
 ```
 
-This starts a throwaway MongoDB with
-[mongodb-runner](https://www.npmjs.com/package/mongodb-runner) when none is
-running (needs Node.js), applies migrations and opens <http://127.0.0.1:8000/>.
-Set `MONGODB_URI` to use your own MongoDB.
+This applies migrations and opens <http://127.0.0.1:8000/>: traffic graphs
+for each router segment (day, week, month, year) and the device list. Run
+`just collect` alongside it to fill them.
+
+Set `MONGODB_URI` to use your own MongoDB. Otherwise, with nothing on
+localhost:27017, every command shares one local MongoDB that
+[mongodb-runner](https://www.npmjs.com/package/mongodb-runner) starts on
+first use (needs Node.js) and keeps running until `just mongo-stop`.
 
 `fios-router-graph django <command>` runs any Django manage.py command, for
 example `fios-router-graph django createsuperuser`.
