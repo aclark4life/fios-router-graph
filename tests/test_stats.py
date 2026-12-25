@@ -140,7 +140,7 @@ def test_devices_are_online_if_seen_by_the_latest_scan(history):
 def test_page_and_api(client, history):
     page = client.get("/")
     assert page.status_code == 200
-    assert b"<h1>Fios Router Graph</h1>" in page.content
+    assert b'<h1><a href="./">Fios Router Graph</a></h1>' in page.content
     assert b'rel="icon"' in page.content
     assert "csrftoken" in page.cookies
 
