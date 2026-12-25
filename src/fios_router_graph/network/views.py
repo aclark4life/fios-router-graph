@@ -15,7 +15,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_http_methods
 
 from . import stats
-from .models import Device, Scan, forget
+from .models import Device, forget
 
 MAC = re.compile(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}")
 
@@ -65,13 +65,9 @@ def change_device(request, mac):
     """POST {"label": "..."} to name a device (empty to clear); DELETE to forget it."""
     mac = mac.lower()
     if request.method == "DELETE":
-        device = Device.objects.filter(mac=mac).first()
-        if device is None:
+        # One that's online comes back at the next scan, as a new device.
+        if not Device.objects.filter(mac=mac).exists():
             return JsonResponse({"error": "no such device"}, status=404)
-        last = Scan.objects.order_by("-ts").first()
-        if last and device.last_seen and device.last_seen >= last.ts:
-            # The next scan would only find it again.
-            return JsonResponse({"error": "device is online"}, status=409)
         forget([mac])
         return JsonResponse({"ok": True})
     try:

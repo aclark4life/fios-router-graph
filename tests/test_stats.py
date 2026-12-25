@@ -176,7 +176,7 @@ def test_rename_needs_csrf_and_a_device(history):
 
 
 @pytest.mark.django_db
-def test_forget_needs_csrf_and_an_offline_device(history):
+def test_forget_needs_csrf_and_a_device(history):
     from django.test import Client
 
     client = Client(enforce_csrf_checks=True)
@@ -191,10 +191,11 @@ def test_forget_needs_csrf_and_an_offline_device(history):
     delete = lambda m: client.delete(  # noqa: E731
         f"/api/devices/{m}", headers={"X-CSRFToken": client.cookies["csrftoken"].value}
     )
-    assert delete(up).status_code == 409  # online: the next scan would find it again
     assert delete(down).status_code == 200
     assert list(Device.objects.values_list("mac", flat=True)) == [up]
     assert not DeviceSample.objects.filter(mac=down).exists()
+    assert delete(up).status_code == 200  # online too: the next scan adds it back as new
+    assert not Device.objects.exists()
     assert delete(down).status_code == 404
 
 
