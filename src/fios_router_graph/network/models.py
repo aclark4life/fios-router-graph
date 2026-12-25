@@ -37,7 +37,7 @@ class Device(models.Model):
     rssi = models.IntegerField(null=True, blank=True)  # Wi-Fi signal, dBm
     rate = models.CharField(max_length=32, blank=True)  # Wi-Fi link rate, as shown
     first_seen = models.DateTimeField()
-    # Empty for a device the router lists but that hasn't been online since we started.
+    # Empty only in documents from before devices had to be online to be stored.
     last_seen = models.DateTimeField(null=True, blank=True)
 
     class Meta:

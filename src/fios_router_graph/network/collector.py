@@ -11,8 +11,9 @@ import logging
 import socket
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
+from django.db.models import Q
 from django.utils import timezone
 
 from fios_router_graph import discovery
@@ -29,6 +30,10 @@ log = logging.getLogger(__name__)
 ROUTER_SAMPLE_SECONDS = 30
 UPNP_SAMPLE_SECONDS = 10
 SCAN_SECONDS = 300
+
+# The router lists every device it has ever seen. One that hasn't been
+# online for this long is forgotten, history and all, until it's back.
+FORGET_AFTER = timedelta(hours=24)
 
 # A 32-bit UPnP counter that "wrapped" to a rate above this didn't wrap:
 # the router rebooted and reset it.
@@ -189,7 +194,8 @@ class Scanner:
 def record_scan(
     ts: datetime, network: ipaddress.IPv4Network, result: ScanResult, vendors: dict[str, str]
 ) -> int:
-    """Update each device and add the scan to the history. Return how many are online."""
+    """Update each device, add the scan to the history and forget devices
+    gone for FORGET_AFTER. Return how many are online."""
     seen = {mac: ip for ip, mac in result.found.items()}
     macs = sorted(seen.keys() | result.router.keys())
     devices = {d.mac: d for d in Device.objects.filter(mac__in=macs)}
@@ -209,7 +215,11 @@ def record_scan(
         )
         online += up
 
-        device = devices.get(mac) or Device(mac=mac, first_seen=ts)
+        device = devices.get(mac)
+        if device is None:
+            if not up:
+                continue  # only on the router's list: not a device until it's online
+            device = Device(mac=mac, first_seen=ts)
         if up or not device.ip:
             device.ip = ip
         device.vendor = discovery.vendor_for(mac, vendors)
@@ -248,4 +258,15 @@ def record_scan(
         )
     DeviceSample.objects.bulk_create(samples)
     Scan.objects.create(ts=ts, online=online)
+    forget(ts - FORGET_AFTER)
     return online
+
+
+def forget(before: datetime) -> None:
+    """Delete devices last seen before `before`, and their history."""
+    gone = Device.objects.filter(Q(last_seen__lt=before) | Q(last_seen__isnull=True))
+    macs = list(gone.values_list("mac", flat=True))
+    if macs:
+        DeviceSample.objects.filter(mac__in=macs).delete()
+        gone.delete()
+        log.info("forgot %d devices not seen since %s: %s", len(macs), before, ", ".join(macs))

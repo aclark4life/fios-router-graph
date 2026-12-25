@@ -126,8 +126,8 @@ def test_devices_from_arp_and_the_router(clean_history):
     phone = Device.objects.get(mac=PHONE)
     assert (phone.rssi, phone.rate, phone.last_seen) == (-60, "866 Mbps", T1)
     assert Device.objects.get(mac=GUEST).last_seen == T1
-    old = Device.objects.get(mac=OLD)
-    assert (old.first_seen, old.last_seen) == (T1, None)
+    # Only on the router's list: not stored until it's online.
+    assert not Device.objects.filter(mac=OLD).exists()
 
     samples = {s.mac: s for s in DeviceSample.objects.all()}
     assert (samples[PHONE].online, samples[PHONE].airtime, samples[PHONE].rate) == (
@@ -135,7 +135,7 @@ def test_devices_from_arp_and_the_router(clean_history):
         0.1,
         866.0,
     )
-    assert samples[OLD].online is False and samples[OLD].rssi is None
+    assert OLD not in samples
 
 
 @pytest.mark.django_db
@@ -162,7 +162,28 @@ def test_arp_beats_a_stale_router_entry(clean_history):
         found={"192.168.1.20": TV},
         router={OLD: RouterDevice(mac=OLD, online=True, ip="192.168.1.20", rssi=-50)},
     )
-    assert Device.objects.get(mac=OLD).last_seen is None
+    assert not Device.objects.filter(mac=OLD).exists()
+
+
+@pytest.mark.django_db
+def test_devices_gone_a_day_are_forgotten(clean_history):
+    scan(T1, found={"192.168.1.20": TV, "192.168.1.21": PHONE})
+    # A document from before devices had to be online to be stored.
+    Device.objects.create(mac=OLD, first_seen=T1, last_seen=None)
+    remembered = {TV: RouterDevice(mac=TV, online=False, ip="192.168.1.20")}
+
+    # The phone stays; the TV is off, though the router still lists it.
+    scan(T1 + timedelta(hours=23), found={"192.168.1.21": PHONE}, router=remembered)
+    assert set(Device.objects.values_list("mac", flat=True)) == {TV, PHONE}
+
+    scan(T1 + timedelta(hours=24, minutes=5), found={"192.168.1.21": PHONE}, router=remembered)
+    assert list(Device.objects.values_list("mac", flat=True)) == [PHONE]
+    assert set(DeviceSample.objects.values_list("mac", flat=True)) == {PHONE}
+
+    # Back online: a new device, with a new history.
+    later = T1 + timedelta(days=2)
+    scan(later, found={"192.168.1.20": TV})
+    assert Device.objects.get(mac=TV).first_seen == later
 
 
 def test_names_default():

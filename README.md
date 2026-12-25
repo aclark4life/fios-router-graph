@@ -38,6 +38,8 @@ just collect                     # until stopped
 `collect` reads the router's byte counters every 30 s and looks for devices
 every 5 minutes: it ARPs every address on the subnet, then asks the router,
 mDNS, UPnP and reverse DNS for their names. History is kept for 400 days.
+A device that hasn't been online for 24 hours is forgotten, history and all,
+until it comes back.
 
 Without the admin password it counts only the WAN, over UPnP every 10 s, and
 finds devices by the scan alone (no names for most, and none on the guest
