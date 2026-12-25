@@ -176,6 +176,29 @@ def test_rename_needs_csrf_and_a_device(history):
 
 
 @pytest.mark.django_db
+def test_forget_needs_csrf_and_an_offline_device(history):
+    from django.test import Client
+
+    client = Client(enforce_csrf_checks=True)
+    up, down = "aa:bb:cc:00:00:01", "aa:bb:cc:00:00:02"
+    Scan.objects.create(ts=NOW, online=1)
+    Device.objects.create(mac=up, first_seen=NOW, last_seen=NOW)
+    Device.objects.create(mac=down, first_seen=NOW, last_seen=NOW - timedelta(hours=1))
+    DeviceSample.objects.create(ts=NOW, mac=down, online=False)
+
+    assert client.delete(f"/api/devices/{down}").status_code == 403
+    client.get("/")
+    delete = lambda m: client.delete(  # noqa: E731
+        f"/api/devices/{m}", headers={"X-CSRFToken": client.cookies["csrftoken"].value}
+    )
+    assert delete(up).status_code == 409  # online: the next scan would find it again
+    assert delete(down).status_code == 200
+    assert list(Device.objects.values_list("mac", flat=True)) == [up]
+    assert not DeviceSample.objects.filter(mac=down).exists()
+    assert delete(down).status_code == 404
+
+
+@pytest.mark.django_db
 def test_api_with_debug_on(client, settings, history):
     # DEBUG makes the backend wrap the database to log queries (as under
     # `runserver`), which once broke every pipeline.

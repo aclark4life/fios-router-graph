@@ -286,7 +286,7 @@ function renderDevices() {
       <td class="mono">${esc(d.ip)}</td><td class="mono">${esc(d.mac)}</td>
       <td>${esc(d.vendor) || '<span class="muted">–</span>'}</td>
       <td>${new Date(d.first_seen * 1000).toLocaleDateString()}</td>
-      <td>${d.online ? "now" : d.last_seen ? ago(d.last_seen) : '<span class="muted">not since collection started</span>'}</td></tr>`;
+      <td>${d.online ? "now" : `${d.last_seen ? ago(d.last_seen) : '<span class="muted">never</span>'}<button class="edit" data-forget="${d.mac}" title="Forget">✕</button>`}</td></tr>`;
       return d.mac === selected ? row + `<tr class="detail"><td colspan="8"><div class="minis" id="minis"></div></td></tr>` : row;
     }).join("");
   if (selected) loadDetail(selected);
@@ -339,6 +339,14 @@ async function loadDevices() {
 $("#devices").addEventListener("click", async e => {
   const k = e.target.closest("th")?.dataset.k;
   if (k) { sortDir = sortKey === k ? -sortDir : 1; sortKey = k; return renderDevices(); }
+  const gone = e.target.closest("[data-forget]")?.dataset.forget;
+  if (gone) {
+    const d = devData.devices.find(d => d.mac === gone);
+    if (!confirm(`Forget ${devName(d) || gone} and its history? It comes back if it's online again.`)) return;
+    await fetch(`api/devices/${gone}`, {method: "DELETE", headers: {"X-CSRFToken": csrf()}});
+    if (selected === gone) { selected = null; history.replaceState(null, "", location.pathname); }
+    return loadDevices();
+  }
   const mac = e.target.closest(".edit")?.dataset.mac;
   if (!mac) {
     const row = e.target.closest("tr[data-mac]");

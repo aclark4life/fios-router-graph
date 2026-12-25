@@ -59,6 +59,12 @@ class Device(models.Model):
         return ""
 
 
+def forget(macs: list[str]) -> None:
+    """Delete devices and their history. One that comes back online is new."""
+    DeviceSample.objects.filter(mac__in=macs).delete()
+    Device.objects.filter(mac__in=macs).delete()
+
+
 class TrafficSample(models.Model):
     """Bytes received and sent on one interface since the previous sample."""
 

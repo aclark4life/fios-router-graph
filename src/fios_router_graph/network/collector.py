@@ -20,7 +20,7 @@ from fios_router_graph import discovery
 from fios_router_graph.discovery import Lan
 from fios_router_graph.router import Router, RouterDevice, RouterError
 
-from .models import Device, DeviceNames, DeviceSample, Scan, TrafficSample
+from .models import Device, DeviceNames, DeviceSample, Scan, TrafficSample, forget
 
 log = logging.getLogger(__name__)
 
@@ -258,15 +258,13 @@ def record_scan(
         )
     DeviceSample.objects.bulk_create(samples)
     Scan.objects.create(ts=ts, online=online)
-    forget(ts - FORGET_AFTER)
+    forget_gone(ts - FORGET_AFTER)
     return online
 
 
-def forget(before: datetime) -> None:
-    """Delete devices last seen before `before`, and their history."""
+def forget_gone(before: datetime) -> None:
+    """Forget devices last seen before `before`."""
     gone = Device.objects.filter(Q(last_seen__lt=before) | Q(last_seen__isnull=True))
-    macs = list(gone.values_list("mac", flat=True))
-    if macs:
-        DeviceSample.objects.filter(mac__in=macs).delete()
-        gone.delete()
+    if macs := list(gone.values_list("mac", flat=True)):
+        forget(macs)
         log.info("forgot %d devices not seen since %s: %s", len(macs), before, ", ".join(macs))
