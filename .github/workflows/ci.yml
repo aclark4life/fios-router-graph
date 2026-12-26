@@ -24,6 +24,15 @@ jobs:
       - run: uvx ruff check .
       - run: uvx ruff format --check .
 
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uvx --from sphinx --with-requirements docs/requirements.txt sphinx-build -W docs docs/_build/html
+
   test:
     runs-on: ubuntu-latest
     strategy:

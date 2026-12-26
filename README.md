@@ -8,6 +8,9 @@ Not affiliated with or endorsed by Verizon.
 
 **Status:** early development.
 
+Docs, including a glossary of networking terms:
+<https://fios-router-graph.readthedocs.io/>
+
 ## Run
 
 ```bash

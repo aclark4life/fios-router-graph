@@ -25,3 +25,7 @@ collect:
 # Stop the local MongoDB that the commands share
 mongo-stop:
     npx --yes mongodb-runner stop --id fios-router-graph-dev
+
+# Build the docs into docs/_build/html
+docs:
+    uvx --from sphinx --with furo sphinx-build -W docs docs/_build/html
