@@ -24,7 +24,7 @@ for each router segment (day, week, month, year) and the device list. Run
 
 Set `MONGODB_URI` to use your own MongoDB. Otherwise, with nothing on
 localhost:27017, every command shares one local MongoDB that
-[mongodb-runner](https://www.npmjs.com/package/mongodb-runner) starts on
+[mongodb-runner](https://www.npmjs.com/package/@mongodb-js/mongodb-runner) starts on
 first use (needs Node.js) and keeps running until `just mongo-stop`.
 
 `fios-router-graph django <command>` runs any Django manage.py command, for

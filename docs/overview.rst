@@ -87,7 +87,7 @@ Getting started
 
 Set ``MONGODB_URI`` to use your own MongoDB. Otherwise every command shares
 one local MongoDB that `mongodb-runner
-<https://www.npmjs.com/package/mongodb-runner>`_ starts on first use (it
+<https://www.npmjs.com/package/@mongodb-js/mongodb-runner>`_ starts on first use (it
 needs Node.js); ``just mongo-stop`` stops it.
 
 Device vendors come from the IEEE OUI list at ``/usr/share/ieee-data/oui.txt``
